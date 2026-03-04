@@ -1,0 +1,361 @@
+/**
+ * Device Tree Source (DTS) - Interview Practice
+ *
+ * Device tree describes the hardware layout of a system.
+ * The bootloader passes the compiled DTB to the kernel at boot.
+ *
+ * Interview questions:
+ * - "What is a device tree and why is it needed?"
+ * - "Write a DTS node for an I2C sensor."
+ * - "What is a device tree overlay?"
+ * - "How does a driver use device tree properties?"
+ *
+ * DTS -> DTC compiler -> DTB (binary blob) -> loaded by bootloader -> parsed by kernel
+ */
+
+/dts-v1/;
+
+/* ====================================================================
+ * ROOT NODE
+ * ====================================================================
+ *
+ * Every DTS has a root node /. Standard properties:
+ * - model: human-readable board name
+ * - compatible: identifies the machine (used by kernel for board setup)
+ * - #address-cells / #size-cells: define address format for child nodes
+ */
+/ {
+    model = "Vendor Example Board";
+    compatible = "vendor,example-board";
+    #address-cells = <1>;   /* child reg addresses are 1 cell (32-bit) */
+    #size-cells = <1>;      /* child reg sizes are 1 cell (32-bit) */
+
+    /* ================================================================
+     * CHOSEN NODE - bootloader passes parameters here
+     * ================================================================ */
+    chosen {
+        /* Kernel command line (bootloader can override) */
+        bootargs = "console=ttyS0,115200 root=/dev/mmcblk0p2 rootwait";
+        stdout-path = &uart0;
+    };
+
+    /* ================================================================
+     * MEMORY NODE
+     * ================================================================ */
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0x80000000 0x40000000>;  /* 1GB starting at 0x80000000 */
+    };
+
+    /* ================================================================
+     * CPU NODES
+     * ================================================================ */
+    cpus {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        cpu@0 {
+            device_type = "cpu";
+            compatible = "arm,cortex-a53";
+            reg = <0>;
+            clock-frequency = <1200000000>;  /* 1.2 GHz */
+        };
+
+        cpu@1 {
+            device_type = "cpu";
+            compatible = "arm,cortex-a53";
+            reg = <1>;
+            clock-frequency = <1200000000>;
+        };
+    };
+
+    /* ================================================================
+     * SOC NODE - contains all SoC peripherals
+     * ================================================================
+     *
+     * "simple-bus" tells the kernel to enumerate child nodes as
+     * platform devices (each will try to match a platform_driver).
+     */
+    soc {
+        compatible = "simple-bus";
+        #address-cells = <1>;
+        #size-cells = <1>;
+        ranges;  /* 1:1 address translation (child addrs = parent addrs) */
+
+        /* ============================================================
+         * UART - Serial port
+         * ============================================================
+         *
+         * Node name format: name@unit-address
+         * unit-address must match the first value in reg property.
+         */
+        uart0: serial@40010000 {
+            compatible = "vendor,soc-uart";
+            reg = <0x40010000 0x100>;    /* Base address and size */
+            interrupts = <0 32 4>;       /* GIC: SPI #32, level-triggered */
+            clocks = <&clk_uart>;        /* Reference to clock node */
+            clock-names = "apb_pclk";
+            status = "okay";             /* Enable this device */
+
+            /*
+             * Q: What does status = "okay" vs "disabled" mean?
+             * A: "okay" = device is present and should be used
+             *    "disabled" = device exists but should not be enumerated
+             *    Overlays often change "disabled" to "okay" to enable.
+             */
+        };
+
+        /* ============================================================
+         * GPIO CONTROLLER
+         * ============================================================ */
+        gpio0: gpio@40020000 {
+            compatible = "vendor,soc-gpio";
+            reg = <0x40020000 0x1000>;
+            interrupts = <0 16 4>;
+            gpio-controller;             /* Marks this as a GPIO provider */
+            #gpio-cells = <2>;           /* Consumer needs 2 cells: pin# + flags */
+            interrupt-controller;
+            #interrupt-cells = <2>;
+            num-pins = <32>;             /* Custom property read by driver */
+        };
+
+        /* ============================================================
+         * I2C CONTROLLER
+         * ============================================================
+         *
+         * The I2C controller node contains child nodes for each
+         * device on the bus. The kernel creates i2c_client for each child.
+         */
+        i2c0: i2c@40030000 {
+            compatible = "vendor,soc-i2c";
+            reg = <0x40030000 0x100>;
+            interrupts = <0 48 4>;
+            clocks = <&clk_i2c>;
+            clock-frequency = <400000>;  /* 400 kHz (Fast mode) */
+            #address-cells = <1>;
+            #size-cells = <0>;           /* I2C devices have no size */
+            status = "okay";
+
+            /* ---- I2C Device: Temperature Sensor ---- */
+            temp_sensor: sensor@48 {
+                compatible = "vendor,sensor-temp";
+                reg = <0x48>;            /* I2C slave address */
+                /* Custom properties: */
+                measurement-interval-ms = <1000>;
+
+                /*
+                 * Q: How does the kernel create an i2c_client for this node?
+                 * A: The I2C adapter driver calls of_i2c_register_devices()
+                 *    during its probe. It parses child DT nodes, creates
+                 *    i2c_board_info, and registers each as an i2c_client.
+                 *    The I2C core then matches the client against registered
+                 *    i2c_drivers using the compatible string.
+                 */
+            };
+
+            /* ---- I2C Device: EEPROM ---- */
+            eeprom@50 {
+                compatible = "atmel,24c256";
+                reg = <0x50>;
+                pagesize = <64>;
+            };
+
+            /* ---- I2C Device: RTC ---- */
+            rtc@68 {
+                compatible = "dallas,ds1307";
+                reg = <0x68>;
+                interrupts-extended = <&gpio0 7 2>;  /* GPIO0 pin 7, falling edge */
+            };
+        };
+
+        /* ============================================================
+         * SPI CONTROLLER
+         * ============================================================ */
+        spi0: spi@40040000 {
+            compatible = "vendor,soc-spi";
+            reg = <0x40040000 0x100>;
+            interrupts = <0 64 4>;
+            clocks = <&clk_spi>;
+            #address-cells = <1>;
+            #size-cells = <0>;
+            status = "okay";
+
+            /* SPI Flash */
+            flash@0 {
+                compatible = "jedec,spi-nor";
+                reg = <0>;                   /* Chip select 0 */
+                spi-max-frequency = <50000000>;  /* 50 MHz */
+                /* Partition table */
+                partitions {
+                    compatible = "fixed-partitions";
+                    #address-cells = <1>;
+                    #size-cells = <1>;
+
+                    bootloader@0 {
+                        label = "bootloader";
+                        reg = <0x0 0x40000>;     /* 256KB */
+                        read-only;
+                    };
+                    kernel@40000 {
+                        label = "kernel";
+                        reg = <0x40000 0x400000>; /* 4MB */
+                    };
+                    rootfs@440000 {
+                        label = "rootfs";
+                        reg = <0x440000 0xBC0000>; /* ~12MB */
+                    };
+                };
+            };
+        };
+
+        /* ============================================================
+         * CLOCK PROVIDER
+         * ============================================================ */
+        clocks {
+            clk_uart: clock-uart {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                clock-frequency = <48000000>;  /* 48 MHz */
+            };
+
+            clk_i2c: clock-i2c {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                clock-frequency = <24000000>;
+            };
+
+            clk_spi: clock-spi {
+                compatible = "fixed-clock";
+                #clock-cells = <0>;
+                clock-frequency = <100000000>;
+            };
+        };
+
+        /* ============================================================
+         * PINCTRL - Pin multiplexing
+         * ============================================================
+         *
+         * Q: "What is pinctrl in device tree?"
+         * A: SoC pins can have multiple functions (GPIO, UART, I2C, etc.).
+         *    Pinctrl nodes define which function each pin serves.
+         *    Drivers reference pinctrl states: "default", "sleep", "idle".
+         */
+        pinctrl: pinctrl@40050000 {
+            compatible = "vendor,soc-pinctrl";
+            reg = <0x40050000 0x1000>;
+
+            uart0_pins: uart0-pins {
+                pins = "gpio14", "gpio15";
+                function = "uart0";
+                drive-strength = <8>;  /* mA */
+                bias-pull-up;
+            };
+
+            i2c0_pins: i2c0-pins {
+                pins = "gpio2", "gpio3";
+                function = "i2c0";
+                drive-strength = <4>;
+                bias-pull-up;
+            };
+        };
+    };
+
+    /* ================================================================
+     * REGULATORS (Power supply)
+     * ================================================================ */
+    regulators {
+        vdd_3v3: regulator-3v3 {
+            compatible = "regulator-fixed";
+            regulator-name = "vdd-3v3";
+            regulator-min-microvolt = <3300000>;
+            regulator-max-microvolt = <3300000>;
+            regulator-always-on;
+        };
+    };
+
+    /* ================================================================
+     * LEDS (using GPIO)
+     * ================================================================ */
+    leds {
+        compatible = "gpio-leds";
+
+        led0 {
+            label = "board:green:status";
+            gpios = <&gpio0 5 0>;        /* GPIO0 pin 5, active high */
+            linux,default-trigger = "heartbeat";
+        };
+
+        led1 {
+            label = "board:red:error";
+            gpios = <&gpio0 6 1>;        /* GPIO0 pin 6, active low */
+            default-state = "off";
+        };
+    };
+};
+
+/*
+ * ====================================================================
+ * DEVICE TREE OVERLAY EXAMPLE (separate file in practice)
+ * ====================================================================
+ *
+ * Overlays modify the base DT at runtime (e.g., to enable an add-on board).
+ *
+ * /dts-v1/;
+ * /plugin/;
+ *
+ * &i2c0 {
+ *     // Add a new device to existing I2C bus
+ *     accel@1d {
+ *         compatible = "nxp,mma8452";
+ *         reg = <0x1d>;
+ *         interrupt-parent = <&gpio0>;
+ *         interrupts = <12 2>;  // GPIO 12, falling edge
+ *     };
+ * };
+ *
+ * &uart0 {
+ *     // Change UART status from disabled to okay
+ *     status = "okay";
+ * };
+ *
+ * Apply overlay:
+ *   dtc -@ -I dts -O dtb -o overlay.dtbo overlay.dts
+ *   # On target: copy to /boot/overlays/ and enable in config
+ */
+
+/*
+ * ====================================================================
+ * INTERVIEW QUICK REFERENCE
+ * ====================================================================
+ *
+ * Q: What is the purpose of device tree?
+ * A: Describes hardware topology to the kernel in a platform-independent way.
+ *    Replaces hardcoded board files. Same kernel binary works on different boards
+ *    with different DTBs.
+ *
+ * Q: DTS vs DTB vs DTSI?
+ * A: DTS = Device Tree Source (human-readable)
+ *    DTB = Device Tree Blob (compiled binary, loaded by bootloader)
+ *    DTSI = Device Tree Source Include (shared definitions, like .h files)
+ *
+ * Q: What is the "compatible" property?
+ * A: Identifies the programming model. Format: "vendor,device-name".
+ *    Kernel uses it to match drivers. More specific strings come first:
+ *    compatible = "vendor,soc-v2-uart", "vendor,soc-uart";
+ *
+ * Q: What does #address-cells and #size-cells mean?
+ * A: Defines how many 32-bit cells are used for addresses and sizes
+ *    in child node "reg" properties.
+ *    #address-cells = <1>; #size-cells = <1>; -> reg = <addr size>;
+ *    #address-cells = <2>; #size-cells = <2>; -> reg = <addr_hi addr_lo size_hi size_lo>;
+ *
+ * Q: What is "ranges"?
+ * A: Defines address translation between parent and child address spaces.
+ *    Empty "ranges;" means 1:1 mapping (child address = parent address).
+ *
+ * Q: How do you debug DT issues?
+ * A: - /proc/device-tree/ (or /sys/firmware/devicetree/base/) shows parsed DT
+ *    - fdtdump <dtb> to inspect compiled binary
+ *    - dtc -I dtb -O dts <dtb> to decompile
+ *    - Check kernel log for "OF: ..." messages
+ */
