@@ -68,12 +68,17 @@ test_tsq: $(CONC_DIR)/thread_safe_queue.c $(CONC_DIR)/test_thread_safe_queue.c
 test_rwlock: $(CONC_DIR)/rwlock.c $(CONC_DIR)/test_rwlock.c
 	$(CC) $(CFLAGS) $(LDFLAGS_PTHREAD) -o $@ $^
 
+# ---- System Design Coding ----
+SYSDES_DIR = 04_android_bsp/system_design
+test_sysdesign: $(SYSDES_DIR)/sys_design_coding.c $(SYSDES_DIR)/test_sys_design.c
+	$(CC) $(CFLAGS) -o $@ $^
+
 # ---- Aggregate targets ----
 ALL_TESTS = test_bit_ops test_pointers test_mempool test_struct \
             test_strings test_preproc \
             test_list test_ringbuf test_ht \
             test_uart test_sm test_endian \
-            test_tsq test_rwlock
+            test_tsq test_rwlock test_sysdesign
 
 all: $(ALL_TESTS)
 

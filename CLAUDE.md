@@ -32,6 +32,7 @@ Interview preparation for Android BSP and firmware engineer roles, with C coding
 - `hal/sensor_hal_example.c` — Legacy HAL (hw_module_t) + HIDL/AIDL patterns, Treble, VINTF
 - `bootloader/boot_sequence.c` — 6-stage boot: BootROM → SPL → Bootloader → Kernel → Init → Zygote → SystemServer
 - `system_design/system_design_questions.c` — 5 design scenarios: OTA update, sensor pipeline, board bringup, display pipeline, watchdog/reliability
+- `system_design/sys_design_coding.{h,c}` + `test_sys_design.c` — 3 coding exercises: event logger, command dispatcher, config store (NVS)
 
 ## Build System
 ```bash
@@ -41,9 +42,10 @@ make test_bit_ops # Build one exercise
 make clean        # Remove binaries
 ```
 
-### All 14 test targets:
+### All 15 test targets:
 test_bit_ops, test_pointers, test_mempool, test_struct, test_strings, test_preproc,
-test_list, test_ringbuf, test_ht, test_uart, test_sm, test_endian, test_tsq, test_rwlock
+test_list, test_ringbuf, test_ht, test_uart, test_sm, test_endian, test_tsq, test_rwlock,
+test_sysdesign
 
 ## Exercise Pattern
 Each exercise follows: `header.h` (API + hints) → `impl.c` (TODO stubs) → `test_*.c` (assert-based tests).
